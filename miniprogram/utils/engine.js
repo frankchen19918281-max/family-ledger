@@ -1468,6 +1468,127 @@
   }
 
   /**
+   * 偏移账期 YYYY-MM（支持跨年）
+   */
+  function shiftPeriodKey(periodKey, deltaMonths) {
+    const parts = String(periodKey || '2026-10').split('-');
+    const y0 = parseInt(parts[0], 10) || 2026;
+    const m0 = parseInt(parts[1], 10) || 10;
+    const totalM = y0 * 12 + (m0 - 1) + (Number(deltaMonths) || 0);
+    const ny = Math.floor(totalM / 12);
+    const nm = ((totalM % 12) + 12) % 12 + 1;
+    return `${ny}-${String(nm).padStart(2, '0')}`;
+  }
+
+  /**
+   * 计算近6个账期支出趋势与本月 vs 上月环比复盘（#2）
+   */
+  function computeMonthlyComparison(data, activePeriod) {
+    const curKey = activePeriod || getCurrentPeriodInfo().periodKey || '2026-10';
+    const prevKey = shiftPeriodKey(curKey, -1);
+
+    const calcCategoryMap = (startDate, nextStartDate) => {
+      const map = {};
+      ['c', 'q'].forEach((m) => {
+        filterTxInRange(data.transactions[m], startDate, nextStartDate).forEach((tx) => {
+          if (tx.type !== '支出' && tx.type !== '退款') return;
+          const net = tx.type === '支出' ? Number(tx.amount) || 0 : -(Number(tx.amount) || 0);
+          const cat = (tx.category || '').trim() || tx.purpose || '其他';
+          map[cat] = round2((map[cat] || 0) + net);
+        });
+      });
+      filterTxInRange(data.transactions.dengbao, startDate, nextStartDate).forEach((tx) => {
+        if (tx.type !== '支出' && tx.type !== '退款') return;
+        const net = tx.type === '支出' ? Number(tx.amount) || 0 : -(Number(tx.amount) || 0);
+        const cat = (tx.category || '').trim() || '孩子用品';
+        map[cat] = round2((map[cat] || 0) + net);
+      });
+      return map;
+    };
+
+    const series6 = [];
+    for (let offset = -5; offset <= 0; offset++) {
+      const pk = shiftPeriodKey(curKey, offset);
+      const r = getPeriodRange(pk);
+      const cSum = summarizeMemberRange(data, 'c', r.startDate, r.nextStartDate);
+      const qSum = summarizeMemberRange(data, 'q', r.startDate, r.nextStartDate);
+      const totalSpent = round2(cSum.totalNetSpent + qSum.totalNetSpent);
+      const dailySpent = round2(cSum.dailyNetSpent + qSum.dailyNetSpent);
+      const necessarySpent = round2(cSum.necessaryNetSpent + qSum.necessaryNetSpent);
+      const wishSpent = round2(cSum.wishNetSpent + qSum.wishNetSpent);
+      const totalIncome = round2(cSum.totalIncome + qSum.totalIncome);
+      const totalDeposit = round2(cSum.totalNetDeposit + qSum.totalNetDeposit);
+      const hasData = cSum.txCount + qSum.txCount > 0 || totalSpent > 0;
+      series6.push({
+        periodKey: pk,
+        shortLabel: `${r.month}月`,
+        label: r.label,
+        totalSpent,
+        dailySpent,
+        necessarySpent,
+        wishSpent,
+        totalIncome,
+        totalDeposit,
+        hasData,
+        isCurrent: pk === curKey,
+        isPrev: pk === prevKey
+      });
+    }
+
+    const maxSpent = Math.max(1, ...series6.map((x) => Math.max(0, x.totalSpent)));
+    series6.forEach((x) => {
+      x.barPct = x.totalSpent > 0 ? Math.max(8, Math.round((x.totalSpent / maxSpent) * 100)) : 0;
+    });
+
+    const curItem = series6[series6.length - 1];
+    const prevItem = series6[series6.length - 2];
+    const diffSpent = round2(curItem.totalSpent - prevItem.totalSpent);
+    const diffPct = prevItem.totalSpent > 0 ? round2((diffSpent / prevItem.totalSpent) * 100) : null;
+    const diffDaily = round2(curItem.dailySpent - prevItem.dailySpent);
+
+    const curRange = getPeriodRange(curKey);
+    const prevRange = getPeriodRange(prevKey);
+    const curCats = calcCategoryMap(curRange.startDate, curRange.nextStartDate);
+    const prevCats = calcCategoryMap(prevRange.startDate, prevRange.nextStartDate);
+    const allCatKeys = Array.from(new Set([...Object.keys(curCats), ...Object.keys(prevCats)]));
+    const catChanges = allCatKeys
+      .map((name) => {
+        const curAmt = curCats[name] || 0;
+        const prevAmt = prevCats[name] || 0;
+        return {
+          name,
+          curAmt,
+          prevAmt,
+          delta: round2(curAmt - prevAmt)
+        };
+      })
+      .filter((x) => x.delta !== 0);
+
+    const topIncreases = catChanges
+      .filter((x) => x.delta > 0)
+      .sort((a, b) => b.delta - a.delta)
+      .slice(0, 2);
+    const topDecreases = catChanges
+      .filter((x) => x.delta < 0)
+      .sort((a, b) => a.delta - b.delta)
+      .slice(0, 2);
+
+    return {
+      currentPeriod: curKey,
+      prevPeriod: prevKey,
+      currentSpent: curItem.totalSpent,
+      prevSpent: prevItem.totalSpent,
+      hasPrevData: prevItem.hasData && prevItem.totalSpent > 0,
+      diffSpent,
+      diffPct,
+      diffDaily,
+      topIncreases,
+      topDecreases,
+      series6
+    };
+  }
+
+  /**
    * 一站式计算全量视图模型
    */
   function computeFullReport(data, selectedPeriodKey) {
@@ -1481,6 +1602,7 @@
     const dengbaoReport = computeDengbaoReport(data, budgets, activePeriod);
     const memberCardsReport = computeMemberCardsReport(data);
     const treasurySummary = computeTreasurySummary(data, budgets, allocationsChain, activePeriod);
+    const monthlyComparison = computeMonthlyComparison(data, activePeriod);
     const cEnrichedTxs = enrichMemberTransactions(data, budgets, 'c', activePeriod);
     const qEnrichedTxs = enrichMemberTransactions(data, budgets, 'q', activePeriod);
     const dbEnrichedTxs = (data.transactions.dengbao || []).map((t, i) => ({
@@ -1508,6 +1630,7 @@
       dengbaoReport,
       memberCardsReport,
       treasurySummary,
+      monthlyComparison,
       transactions: {
         c: cEnrichedTxs,
         q: qEnrichedTxs,
@@ -1527,6 +1650,7 @@
     getPeriodFromDate,
     getBudgetYearRange,
     getYearPeriods,
+    shiftPeriodKey,
     validateMemberTx,
     validateDengbaoTx,
     resolveTxBudgetItem,
@@ -1537,6 +1661,7 @@
     computeDengbaoReport,
     computeMemberCardsReport,
     computeTreasurySummary,
+    computeMonthlyComparison,
     enrichMemberTransactions,
     computeFullReport
   };

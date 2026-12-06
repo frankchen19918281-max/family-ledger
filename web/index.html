@@ -7,9 +7,11 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="家庭记账" />
   <meta name="theme-color" content="#0f766e" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
   <link rel="manifest" href="./manifest.json" />
   <title>2026-2027 家庭共同记账</title>
-  <link rel="stylesheet" href="./styles.css?v=20261112.2224" />
+  <link rel="stylesheet" href="./styles.css?v=20261206.2031" />
 </head>
 <body>
   <div class="app-shell">
@@ -74,6 +76,10 @@
     <div class="sheet-panel" id="bottomSheetPanel" role="dialog" aria-modal="true"></div>
   </div>
 
+  <!-- 动效层：存钱礼花画布 & 储值卡刷卡浮字 -->
+  <canvas id="fxCanvas" class="fx-canvas" aria-hidden="true"></canvas>
+  <div id="fxFloatLayer" class="fx-float-layer" aria-hidden="true"></div>
+
   <div class="toast" id="toastEl"></div>
 
   <!-- 夫妻私密安全锁屏 -->
@@ -87,7 +93,7 @@
     </div>
   </div>
 
-  <script src="../shared/engine.js?v=20261112.2224"></script>
-  <script src="./app.js?v=20261112.2224"></script>
+  <script src="../shared/engine.js?v=20261206.2031"></script>
+  <script src="./app.js?v=20261206.2031"></script>
 </body>
 </html>

@@ -191,6 +191,7 @@
     ledgerFilter: {
       role: 'all', // all | c | q | dengbao
       purpose: 'all', // all | 日常 | 必要开支 | 许愿池 | 工资 | 金蛋 | 孩子
+      minAmount: 0, // 0 | 200 | 500
       onlyCurrentPeriod: true,
       chartDim: 'category', // category | purpose | member
       searchKeyword: '',
@@ -207,8 +208,18 @@
     budgetSubTab: 'necessary', // necessary | wish | yearend | sync
     budgetRole: 'c',
     syncOnline: false,
-    syncModeLabel: '本地'
+    syncModeLabel: '本地',
+    syncInProgress: false,
+    pendingSyncCount: Number(localStorage.getItem('family_ledger_pending_sync_v1') || 0) || 0
   };
+
+  function setPendingSyncCount(n) {
+    state.pendingSyncCount = Math.max(0, Number(n) || 0);
+    try {
+      localStorage.setItem('family_ledger_pending_sync_v1', String(state.pendingSyncCount));
+    } catch (e) {}
+    updateSyncHeader();
+  }
 
   function normalizeLoadedData(d) {
     if (!d) return d;
@@ -246,19 +257,131 @@
     state.data.updatedAt = new Date().toISOString();
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
     if (triggerSync) {
+      setPendingSyncCount(state.pendingSyncCount + 1);
       pushToServer(syncOpts);
     }
   }
 
-  function showToast(msg) {
+  function showToast(msg, isCelebrate = false) {
     const el = document.getElementById('toastEl');
     if (!el) return;
     el.textContent = msg;
+    el.classList.toggle('celebrate', !!isCelebrate);
     el.classList.add('show');
     clearTimeout(window.__toastTimer);
     window.__toastTimer = setTimeout(() => {
       el.classList.remove('show');
-    }, 2200);
+      el.classList.remove('celebrate');
+    }, isCelebrate ? 2800 : 2200);
+  }
+
+  // ==================== 动效 #1：存钱礼花 & 金蛋喷泉 ====================
+  function triggerCelebration(kind = 'gold', customToast = '') {
+    if (customToast) showToast(customToast, true);
+    try {
+      if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        navigator.vibrate([18, 45, 28]);
+      }
+    } catch (e) {}
+    if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return;
+    }
+    const canvas = document.getElementById('fxCanvas');
+    if (!canvas || !canvas.getContext) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = window.innerWidth || 390;
+    const h = window.innerHeight || 800;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const colors =
+      kind === 'wish'
+        ? ['#6366f1', '#ec4899', '#f59e0b', '#14b8a6', '#a855f7', '#fbbf24']
+        : ['#f59e0b', '#fbbf24', '#10b981', '#0d9488', '#f97316', '#ef4444'];
+    const emojis = kind === 'wish' ? ['✨', '🌟', '🎉', '💫'] : kind === 'income' ? ['💰', '🎉', '✨'] : ['🥚', '💰', '✨', '🎉'];
+
+    const particles = [];
+    for (let i = 0; i < 56; i++) {
+      const fromLeft = i % 2 === 0;
+      const isEmoji = i < 12;
+      const originX = fromLeft ? w * (0.12 + Math.random() * 0.28) : w * (0.6 + Math.random() * 0.28);
+      const originY = h * (0.28 + Math.random() * 0.16);
+      const angle = (fromLeft ? -Math.PI / 3 : -Math.PI * 2 / 3) + (Math.random() - 0.5) * 1.1;
+      const speed = 5.5 + Math.random() * 7.5;
+      particles.push({
+        x: originX,
+        y: originY,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 2.5,
+        gravity: 0.24 + Math.random() * 0.1,
+        drag: 0.985,
+        size: isEmoji ? 18 + Math.random() * 8 : 6 + Math.random() * 6,
+        color: colors[i % colors.length],
+        emoji: isEmoji ? emojis[i % emojis.length] : null,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 0.25,
+        alpha: 1,
+        life: 0,
+        maxLife: 72 + Math.random() * 34
+      });
+    }
+
+    if (window.__fxRafId) cancelAnimationFrame(window.__fxRafId);
+    const step = () => {
+      ctx.clearRect(0, 0, w, h);
+      let alive = 0;
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        p.life += 1;
+        if (p.life >= p.maxLife) continue;
+        alive += 1;
+        p.vx *= p.drag;
+        p.vy = p.vy * p.drag + p.gravity;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rot += p.vrot;
+        p.alpha = Math.max(0, 1 - Math.pow(p.life / p.maxLife, 1.8));
+
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        if (p.emoji) {
+          ctx.font = `${Math.round(p.size)}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(p.emoji, 0, 0);
+        } else {
+          ctx.fillStyle = p.color;
+          ctx.fillRect(-p.size / 2, -p.size / 3, p.size, p.size * 0.62);
+        }
+        ctx.restore();
+      }
+      if (alive > 0) {
+        window.__fxRafId = requestAnimationFrame(step);
+      } else {
+        ctx.clearRect(0, 0, w, h);
+        window.__fxRafId = null;
+      }
+    };
+    window.__fxRafId = requestAnimationFrame(step);
+  }
+
+  // ==================== 动效 #4：储值卡刷卡浮字反馈 ====================
+  function triggerFloatTag(text, variant = 'deduct') {
+    const layer = document.getElementById('fxFloatLayer');
+    if (!layer || !text) return;
+    const tag = document.createElement('div');
+    tag.className = `fx-float-tag ${variant}`;
+    tag.textContent = text;
+    layer.appendChild(tag);
+    setTimeout(() => {
+      if (tag && tag.parentNode) tag.parentNode.removeChild(tag);
+    }, 1350);
   }
 
   // ==================== 统一移动端底部抽屉面板 (Bottom Sheet) ====================
@@ -657,6 +780,9 @@
     const code = state.data.familyCode || 'cq2026';
     const fileName = `family_ledger_${code}.json`;
 
+    state.syncInProgress = true;
+    updateSyncHeader();
+
     // 推送前先拉取一次远端进行智能合并（重置操作除外），防止两人同时记账互相覆盖
     if (!syncOpts.forceOverwrite && (cfg.provider === 'github' || cfg.provider === 'gitee') && cfg.token && cfg.gistId) {
       try {
@@ -736,10 +862,11 @@
             saveCloudConfig();
           }
           state.syncOnline = true;
+          state.syncInProgress = false;
           state.syncModeLabel = cfg.provider === 'github' ? 'GitHub云' : 'Gitee云';
-          updateSyncHeader();
+          setPendingSyncCount(0);
           render();
-          return;
+          return true;
         }
       } catch (e) {
         console.warn('云端推送失败', e);
@@ -755,23 +882,43 @@
       });
       if (res.ok) {
         state.syncOnline = true;
+        state.syncInProgress = false;
         state.syncModeLabel = 'Wi-Fi同步';
-        updateSyncHeader();
+        setPendingSyncCount(0);
+        return true;
       }
     } catch (e) {
       state.syncOnline = false;
       state.syncModeLabel = '本地离线';
-      updateSyncHeader();
     }
+    state.syncInProgress = false;
+    updateSyncHeader();
+    return false;
   }
 
   function updateSyncHeader() {
+    const pill = document.getElementById('syncStatusBtn');
     const dot = document.getElementById('syncDot');
     const txt = document.getElementById('syncText');
     if (!dot || !txt) return;
     const code = state.data.familyCode || 'cq2026';
-    dot.style.background = state.syncOnline ? '#34d399' : '#fbbf24';
-    txt.textContent = `${state.syncModeLabel}: ${code}`;
+    if (pill) {
+      pill.classList.toggle('syncing', !!state.syncInProgress);
+      pill.classList.toggle('pending', !state.syncInProgress && state.pendingSyncCount > 0);
+    }
+    if (state.syncInProgress) {
+      dot.style.background = '#38bdf8';
+      txt.textContent = '同步中...';
+    } else if (state.pendingSyncCount > 0) {
+      dot.style.background = '#fbbf24';
+      txt.textContent = `⏳ 待同步(${state.pendingSyncCount})`;
+    } else if (state.syncOnline) {
+      dot.style.background = '#34d399';
+      txt.textContent = `✅ ${state.syncModeLabel}: ${code}`;
+    } else {
+      dot.style.background = '#fbbf24';
+      txt.textContent = `${state.syncModeLabel}: ${code}`;
+    }
   }
 
   function syncPeriodBarUI() {
@@ -845,8 +992,13 @@
       };
     }
     document.getElementById('syncStatusBtn').onclick = () => {
-      showToast('🔄 正在同步最新云端账本...');
-      pullFromServer(true);
+      if (state.pendingSyncCount > 0) {
+        showToast(`☁️ 正在补推 ${state.pendingSyncCount} 笔待同步记录...`);
+        pushToServer();
+      } else {
+        showToast('🔄 正在同步最新云端账本...');
+        pullFromServer(true);
+      }
     };
     syncPeriodBarUI();
   }
@@ -890,13 +1042,19 @@
     const annSum = report.annualSummary;
     const cardRep = report.memberCardsReport;
     const tr = report.treasurySummary;
+    const cmp = report.monthlyComparison;
     const remDays = calcPeriodRemainingDays(report.periodRange.endDate);
     const cPerDay = alloc.c.remainingPocket !== null ? Math.max(0, alloc.c.remainingPocket / remDays) : null;
     const qPerDay = alloc.q.remainingPocket !== null ? Math.max(0, alloc.q.remainingPocket / remDays) : null;
     const hasFloorTopup = (alloc.c.goldenEggShortfall || 0) > 0 || (alloc.q.goldenEggShortfall || 0) > 0;
 
     const statusBadge = (level, text) => {
-      const map = { ok: 'badge-ok', warn: 'badge-warn', danger: 'badge-danger', info: 'badge-info' };
+      const map = {
+        ok: 'badge-ok',
+        warn: 'badge-warn badge-pulse-warn',
+        danger: 'badge-danger badge-pulse-danger',
+        info: 'badge-info'
+      };
       return `<span class="badge ${map[level] || 'badge-info'}">${text}</span>`;
     };
 
@@ -969,8 +1127,8 @@
         <div class="treasury-grid">
           <div class="treasury-box">
             <div class="treasury-label">
-              <span>🥚 累计已存金蛋</span>
-              ${tr.goldenEgg.pendingCheckin > 0 ? `<span class="badge badge-warn" style="font-size:10px;padding:1px 6px;">待打卡¥${fm(tr.goldenEgg.pendingCheckin, false)}</span>` : `<span class="badge badge-ok" style="font-size:10px;padding:1px 6px;">已达标</span>`}
+              <span><span class="${tr.goldenEgg.pendingCheckin === 0 && tr.goldenEgg.totalDeposit > 0 ? 'egg-bounce' : ''}">🥚</span> 累计已存金蛋</span>
+              ${tr.goldenEgg.pendingCheckin > 0 ? `<span class="badge badge-warn badge-pulse-warn" style="font-size:10px;padding:1px 6px;">待打卡¥${fm(tr.goldenEgg.pendingCheckin, false)}</span>` : `<span class="badge badge-ok" style="font-size:10px;padding:1px 6px;">已达标</span>`}
             </div>
             <div class="treasury-val">¥ ${fm(tr.goldenEgg.totalDeposit, false)}</div>
             <div class="treasury-meta">
@@ -996,7 +1154,7 @@
             <span style="font-weight:800;">¥${fm(tr.goldenEgg.yearDeposit, false)} (${Math.round(tr.goldenEgg.yearProgressPct)}%)</span>
           </div>
           <div class="progress-track" style="height:7px;background:rgba(217,119,6,0.14);">
-            <div class="progress-fill ok" style="width:${tr.goldenEgg.yearProgressPct}%;background:linear-gradient(90deg,#f59e0b,#10b981);"></div>
+            <div class="progress-fill ok shimmer" style="width:${tr.goldenEgg.yearProgressPct}%;background:linear-gradient(90deg,#f59e0b,#10b981);"></div>
           </div>
           ${tr.otherSavings.totalDeposit !== 0 ? `<div style="margin-top:6px;font-size:11px;color:#065f46;">🏦 其他储蓄累计净存入: <strong>¥${fm(tr.otherSavings.totalDeposit, false)}</strong>（c: ¥${fm(tr.otherSavings.cDeposit, false)} | q: ¥${fm(tr.otherSavings.qDeposit, false)}）</div>` : ''}
         </div>
@@ -1141,6 +1299,83 @@
           </tbody>
         </table>
       </section>
+
+      <!-- 📈 近6期月度支出趋势 & 本月 vs 上月环比复盘 (#2) -->
+      ${
+        cmp
+          ? `
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">📈 月度支出趋势 & 环比复盘</div>
+              <div class="card-subtitle">点击柱状条可直达该账期，快速对比每月花销变化</div>
+            </div>
+            <span class="badge badge-info">近6期</span>
+          </div>
+
+          <div class="trend-mom-row">
+            <div class="trend-mom-main">
+              <div>本月 (${cmp.currentPeriod}) 较上月 (${cmp.prevPeriod}) 总支出</div>
+              ${
+                cmp.hasPrevData
+                  ? `<div class="trend-mom-val ${cmp.diffSpent > 0 ? 'up' : 'down'}">
+                      ${cmp.diffSpent > 0 ? '🔺 多花' : cmp.diffSpent < 0 ? '🎉 省下' : '⚖️ 持平'} ¥${fm(Math.abs(cmp.diffSpent), false)}
+                      ${cmp.diffPct !== null ? `<span style="font-size:12px;font-weight:700;">(${cmp.diffSpent > 0 ? '+' : ''}${cmp.diffPct}%)</span>` : ''}
+                    </div>`
+                  : `<div style="font-size:13px;font-weight:700;color:#475569;margin-top:2px;">本月已支出 ¥${fm(cmp.currentSpent, false)}（上期暂无可对比记录）</div>`
+              }
+            </div>
+            <div style="text-align:right;font-size:11px;color:#64748b;flex-shrink:0;">
+              <div>上期 ¥${fm(cmp.prevSpent, false)}</div>
+              <div>本期 <strong>¥${fm(cmp.currentSpent, false)}</strong></div>
+            </div>
+          </div>
+
+          <div class="trend-bars">
+            ${cmp.series6
+              .map((item) => {
+                const cls = item.isCurrent ? 'current' : item.isPrev ? 'prev' : '';
+                const valTxt =
+                  item.totalSpent >= 10000
+                    ? `${(item.totalSpent / 10000).toFixed(1)}w`
+                    : item.totalSpent > 0
+                    ? `¥${fm(item.totalSpent, false)}`
+                    : '-';
+                return `
+                  <div class="trend-col ${cls}" data-jump-period="${item.periodKey}" title="点击切换到 ${item.label}">
+                    <div class="trend-bar-val">${valTxt}</div>
+                    <div class="trend-bar-track">
+                      <div class="trend-bar-fill" style="height:${item.barPct}%;"></div>
+                    </div>
+                    <div class="trend-bar-label">${item.shortLabel}</div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+
+          ${
+            cmp.hasPrevData && (cmp.topIncreases.length > 0 || cmp.topDecreases.length > 0)
+              ? `
+            <div class="trend-deltas">
+              ${cmp.topIncreases
+                .map(
+                  (c) => `<span class="trend-delta-chip up">📈 ${escHtml(c.name)} +¥${fm(c.delta, false)}</span>`
+                )
+                .join('')}
+              ${cmp.topDecreases
+                .map(
+                  (c) => `<span class="trend-delta-chip down">📉 ${escHtml(c.name)} 省¥${fm(Math.abs(c.delta), false)}</span>`
+                )
+                .join('')}
+            </div>
+          `
+              : ''
+          }
+        </section>
+      `
+          : ''
+      }
 
       <!-- 年度预算跟踪 (80%预警) -->
       <section class="card">
@@ -1590,6 +1825,7 @@
             return false;
           }
         }
+        if (lf.minAmount && Number(tx.amount || 0) < Number(lf.minAmount)) return false;
         if (lf.searchKeyword && lf.searchKeyword.trim()) {
           const kw = lf.searchKeyword.trim().toLowerCase();
           const hay = `${tx.category || ''} ${tx.purpose || ''} ${tx.resolvedBudgetItemName || ''} ${tx.note || ''} ${tx.amount || ''} ${tx.date || ''}`.toLowerCase();
@@ -1612,6 +1848,16 @@
           return key === lf.selectedChartItem;
         })
       : baseFiltered;
+
+    // 实时计算筛选结果汇总（#3）
+    let sumNetSpent = 0;
+    let sumInAndSave = 0;
+    filtered.forEach((tx) => {
+      const a = Number(tx.amount) || 0;
+      if (tx.type === '支出') sumNetSpent += a;
+      else if (tx.type === '退款') sumNetSpent -= a;
+      else if (tx.type === '收入' || tx.type === '存入') sumInAndSave += a;
+    });
 
     return `
       <section class="card">
@@ -1638,7 +1884,7 @@
           <button class="seg-btn ${lf.role === 'dengbao' ? 'active' : ''}" data-lrole="dengbao">噔宝 (${report.transactions.dengbao.length})</button>
         </div>
 
-        <div class="chip-grid" style="margin-bottom:14px;">
+        <div class="chip-grid" style="margin-bottom:10px;">
           ${['all', '日常', '必要开支', '许愿池', '工资', '孩子', '金蛋']
             .map(
               (p) => `
@@ -1648,6 +1894,35 @@
           `
             )
             .join('')}
+        </div>
+
+        <div class="chip-grid" style="margin-bottom:12px;">
+          ${[
+            [0, '全部金额'],
+            [200, '💰 大额 ≥¥200'],
+            [500, '🔥 大额 ≥¥500']
+          ]
+            .map(
+              ([minV, lbl]) => `
+            <button class="chip ${Number(lf.minAmount || 0) === minV ? 'active' : ''}" data-lmin="${minV}">${lbl}</button>
+          `
+            )
+            .join('')}
+        </div>
+
+        <div class="ledger-summary-bar">
+          <div class="ledger-summary-item">
+            <div class="ledger-summary-label">筛选命中</div>
+            <div class="ledger-summary-val">${filtered.length} 笔</div>
+          </div>
+          <div class="ledger-summary-item">
+            <div class="ledger-summary-label">净支出合计</div>
+            <div class="ledger-summary-val" style="color:#ef4444;">¥${fm(sumNetSpent, false)}</div>
+          </div>
+          <div class="ledger-summary-item">
+            <div class="ledger-summary-label">收入 / 存入</div>
+            <div class="ledger-summary-val" style="color:#0f766e;">¥${fm(sumInAndSave, false)}</div>
+          </div>
         </div>
 
         ${chartHtml}
@@ -2122,7 +2397,7 @@
 
     const typeLabel = (t) => (t === 'times' ? '计次卡' : t === 'period' ? '期限会员' : '储值卡');
     const expiryBadgeClass = (lvl) =>
-      lvl === 'danger' ? 'badge-danger' : lvl === 'warn' ? 'badge-warn' : 'badge-ok';
+      lvl === 'danger' ? 'badge-danger badge-pulse-danger' : lvl === 'warn' ? 'badge-warn badge-pulse-warn' : 'badge-ok';
 
     const filteredCards = cr.cards.filter((c) => {
       if (flt.type === 'active' && c.isInactive) return false;
@@ -2624,7 +2899,7 @@
             });
             saveData();
             render();
-            showToast(`🥚 已记入 ${m.toUpperCase()} 金蛋存入 ¥${fm(num, false)}`);
+            triggerCelebration('gold', `🎉 ${m.toUpperCase()} 金蛋打卡 +¥${fm(num, false)}！家庭金库又丰厚啦`);
           }
         });
       };
@@ -2705,7 +2980,7 @@
             });
             saveData();
             render();
-            showToast(`✨ 已记入 ${m.toUpperCase()} 许愿池存入 ¥${fm(num, false)}`);
+            triggerCelebration('wish', `✨ ${m.toUpperCase()} 许愿池存入 +¥${fm(num, false)}！离实现心愿更近一步`);
           }
         });
       };
@@ -3067,6 +3342,13 @@
         const sel = document.getElementById('periodSelect');
         if (sel) sel.value = state.activePeriod;
 
+        const wasCelebrate = f.role !== 'dengbao' && (f.type === '存入' || f.type === '收入');
+        const celebrateKind = f.purpose === '许愿池' ? 'wish' : f.type === '收入' ? 'income' : 'gold';
+        const celebrateMsg =
+          f.type === '存入'
+            ? `🎉 ${f.role.toUpperCase()} 存入${f.purpose} +¥${fm(numAmt, false)}！攒钱进度再进一步`
+            : `💰 ${f.role.toUpperCase()} 收入入账 +¥${fm(numAmt, false)}！辛苦啦`;
+
         state.addForm.amount = '';
         state.addForm.note = '';
         state.addForm.budgetItemId = '';
@@ -3075,12 +3357,29 @@
         state.addForm.editingRole = null;
 
         saveData();
-        showToast('✅ 已记入账本，所有汇总已实时更新');
         state.currentTab = 'dashboard';
         updateTabBarUI();
         render();
+        if (wasCelebrate) {
+          triggerCelebration(celebrateKind, celebrateMsg);
+        } else {
+          showToast('✅ 已记入账本，所有汇总已实时更新');
+        }
       };
     }
+
+    // 看板6期月度趋势柱状条点击直达对应账期 (#2)
+    main.querySelectorAll('[data-jump-period]').forEach((col) => {
+      col.onclick = () => {
+        const pk = col.dataset.jumpPeriod;
+        if (!pk || pk === state.activePeriod) return;
+        state.activePeriod = pk;
+        initPeriodSelect();
+        syncPeriodBarUI();
+        render();
+        showToast(`📅 已切换至 ${Engine.getPeriodRange(pk).label}`);
+      };
+    });
 
     // 流水明细筛选与操作
     const toggleOnlyPeriod = document.getElementById('toggleOnlyPeriod');
@@ -3101,6 +3400,13 @@
     main.querySelectorAll('[data-lpurpose]').forEach((btn) => {
       btn.onclick = () => {
         state.ledgerFilter.purpose = btn.dataset.lpurpose;
+        render();
+      };
+    });
+
+    main.querySelectorAll('[data-lmin]').forEach((btn) => {
+      btn.onclick = () => {
+        state.ledgerFilter.minAmount = Number(btn.dataset.lmin) || 0;
         render();
       };
     });
@@ -4280,6 +4586,7 @@
 
             saveData();
             render();
+            triggerFloatTag(`-${fm(deduct, false)}${unit}`, 'deduct');
             showToast(`✅ 已扣 ${fm(deduct, false)}${unit}，剩余 ${fm(card.remainingValue, false)}${unit}`);
           }
         });
@@ -4459,6 +4766,10 @@
 
             saveData();
             render();
+            const topupFloatVal = card.cardType === 'period' ? paid : addVal || paid;
+            if (topupFloatVal > 0) {
+              triggerFloatTag(`+${fm(topupFloatVal, false)}${card.cardType === 'times' ? '次' : '元'}`, 'topup');
+            }
             showToast('💳 已完成续充与保质期更新！');
           }
         });
@@ -4570,11 +4881,21 @@
     });
   }
 
-  // 底部导航切换
+  // 底部导航切换（附带轻量原生级过渡动画）
   document.querySelectorAll('.tab-item').forEach((btn) => {
     btn.onclick = () => {
-      state.currentTab = btn.dataset.tab;
+      const nextTab = btn.dataset.tab;
+      const changed = nextTab !== state.currentTab;
+      state.currentTab = nextTab;
       render();
+      if (changed) {
+        const main = document.getElementById('mainView');
+        if (main) {
+          main.classList.remove('view-enter');
+          void main.offsetWidth;
+          main.classList.add('view-enter');
+        }
+      }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     };
   });
@@ -4620,13 +4941,30 @@
     }
   }
 
-  // 当手机唤醒或切回页面时，自动检测是否跨月进入新账期并刷新同步
+  // 当手机唤醒、切回页面或恢复网络时，自动检测跨月、补推待同步队列并刷新云端
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       checkAndAutoAdvancePeriod();
-      if (state.cloudCfg.unlocked) pullFromServer();
+      if (state.cloudCfg.unlocked) {
+        if (state.pendingSyncCount > 0) pushToServer();
+        else pullFromServer();
+      }
     }
   });
+
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('online', () => {
+      if (state.cloudCfg.unlocked && state.pendingSyncCount > 0) {
+        showToast('📶 网络已恢复，正在自动补推待同步账单...');
+        pushToServer();
+      }
+    });
+  }
+
+  // 注册 PWA Service Worker（弱网/离线秒开，联网优先获取最新版）
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && window.location && /^https?:$/.test(window.location.protocol)) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
 
   // 初始化启动
   initPeriodSelect();
@@ -4635,6 +4973,9 @@
   initLockScreen();
   setInterval(() => {
     checkAndAutoAdvancePeriod();
-    if (state.cloudCfg.unlocked) pullFromServer();
+    if (state.cloudCfg.unlocked) {
+      if (state.pendingSyncCount > 0) pushToServer();
+      else pullFromServer();
+    }
   }, 8000);
 })();

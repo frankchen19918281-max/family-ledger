@@ -49,9 +49,11 @@ Page({
     ledgerFilter: {
       role: 'all',
       purpose: 'all',
+      minAmount: 0,
       onlyCurrentPeriod: true,
       chartDim: 'category'
     },
+    ledgerSummary: { count: 0, spentText: '0', inText: '0' },
     filteredLedger: [],
     expenseChart: { totalText: '0', items: [], gradient: '' },
 
@@ -169,6 +171,13 @@ Page({
       wishPoolLabel: tr.wishPool.hasExplicitDeposit ? '许愿池专户余' : '许愿池预留余',
       wishYearSpent: fm(tr.wishPool.totalSpent, false),
 
+      // 月度对比趋势 (#2)
+      cmpHasPrev: r.monthlyComparison.hasPrevData,
+      cmpDiffText: `${r.monthlyComparison.diffSpent > 0 ? '多花' : '省下'} ¥${fm(Math.abs(r.monthlyComparison.diffSpent), false)}`,
+      cmpDiffUp: r.monthlyComparison.diffSpent > 0,
+      cmpPrevSpent: fm(r.monthlyComparison.prevSpent, false),
+      cmpCurSpent: fm(r.monthlyComparison.currentSpent, false),
+
       // 分配表
       cSalary: fm(alloc.c.salary, false),
       qSalary: fm(alloc.q.salary, false),
@@ -271,6 +280,7 @@ Page({
             return false;
           }
         }
+        if (lf.minAmount && Number(tx.amount || 0) < Number(lf.minAmount)) return false;
         return true;
       })
       .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
@@ -279,6 +289,15 @@ Page({
         amountText: fm(tx.amount, false),
         afterQuotaText: tx.afterQuota !== null && tx.afterQuota !== undefined ? fm(tx.afterQuota, false) : null
       }));
+
+    let mpSumSpent = 0;
+    let mpSumIn = 0;
+    filteredLedger.forEach((tx) => {
+      const a = Number(tx.amount) || 0;
+      if (tx.type === '支出') mpSumSpent += a;
+      else if (tx.type === '退款') mpSumSpent -= a;
+      else if (tx.type === '收入' || tx.type === '存入') mpSumIn += a;
+    });
 
     // 整理表单选项
     const f = this.data.addForm;
@@ -315,6 +334,11 @@ Page({
       familyCode: rawData.familyCode || 'cq2026',
       view,
       filteredLedger,
+      ledgerSummary: {
+        count: filteredLedger.length,
+        spentText: fm(mpSumSpent, false),
+        inText: fm(mpSumIn, false)
+      },
       expenseChart: this.buildExpenseChart(filteredLedger, lf.chartDim || 'category'),
       typeOptions,
       purposeOptions,
@@ -577,6 +601,11 @@ Page({
 
   selectLedgerPurpose(e) {
     this.setData({ 'ledgerFilter.purpose': e.currentTarget.dataset.purpose });
+    this.refreshReport();
+  },
+
+  selectLedgerMin(e) {
+    this.setData({ 'ledgerFilter.minAmount': Number(e.currentTarget.dataset.min) || 0 });
     this.refreshReport();
   },
 

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f766e"/>
+      <stop offset="55%" stop-color="#0d9488"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="egg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="50%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+    <linearGradient id="roof" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#ccfbf1"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- Subtle glow -->
+  <circle cx="256" cy="240" r="175" fill="#ffffff" opacity="0.08"/>
+  <!-- Cozy House Roof -->
+  <path d="M96 246 L256 112 L416 246" fill="none" stroke="url(#roof)" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- House Body -->
+  <path d="M144 238 L144 378 C144 396 158 410 176 410 L336 410 C354 410 368 396 368 378 L368 238" fill="none" stroke="#ffffff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" opacity="0.95"/>
+  <!-- Golden Egg inside House -->
+  <path d="M256 206 C296 206 322 262 322 308 C322 350 294 378 256 378 C218 378 190 350 190 308 C190 262 216 206 256 206 Z" fill="url(#egg)"/>
+  <!-- Glossy Highlight on Golden Egg -->
+  <ellipse cx="234" cy="272" rx="14" ry="28" transform="rotate(-18 234 272)" fill="#ffffff" opacity="0.5"/>
+  <!-- Yen Symbol -->
+  <text x="256" y="330" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="84" font-weight="800" fill="#78350f">¥</text>
+  <!-- Sparkles -->
+  <circle cx="384" cy="134" r="10" fill="#fde047"/>
+  <circle cx="410" cy="166" r="6" fill="#99f6e4"/>
+  <circle cx="122" cy="148" r="8" fill="#fde047" opacity="0.85"/>
+</svg>

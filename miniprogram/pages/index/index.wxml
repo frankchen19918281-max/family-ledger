@@ -152,6 +152,9 @@
       <text class="col-val">{{view.qTotalSpent}}</text>
       <text class="col-val">{{view.famTotalSpent}}</text>
     </view>
+    <view wx:if="{{view.cmpHasPrev}}" class="card-sub" style="margin-top:12rpx;color:{{view.cmpDiffUp ? '#ef4444' : '#059669'}};font-weight:700;">
+      📈 较上期 (¥{{view.cmpPrevSpent}}) {{view.cmpDiffText}}
+    </view>
   </view>
 
   <!-- 年度预算跟踪 -->
@@ -261,6 +264,12 @@
       <view class="seg-item {{ledgerFilter.role === 'q' ? 'active' : ''}}" bindtap="selectLedgerRole" data-role="q">q 记账</view>
       <view class="seg-item {{ledgerFilter.role === 'dengbao' ? 'active' : ''}}" bindtap="selectLedgerRole" data-role="dengbao">噔宝</view>
     </view>
+    <view class="chip-wrap" style="margin-bottom:14rpx;">
+      <view class="chip {{!ledgerFilter.minAmount ? 'active' : ''}}" bindtap="selectLedgerMin" data-min="0">全部金额</view>
+      <view class="chip {{ledgerFilter.minAmount === 200 ? 'active' : ''}}" bindtap="selectLedgerMin" data-min="200">大额 ≥¥200</view>
+      <view class="chip {{ledgerFilter.minAmount === 500 ? 'active' : ''}}" bindtap="selectLedgerMin" data-min="500">大额 ≥¥500</view>
+    </view>
+    <view class="card-sub" style="margin-bottom:12rpx;">命中 {{ledgerSummary.count}} 笔 · 净支出 ¥{{ledgerSummary.spentText}} · 收入/存入 ¥{{ledgerSummary.inText}}</view>
 
     <!-- 净支出构成比例可视化图 -->
     <view class="chart-box">
